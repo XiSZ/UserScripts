@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         URLScan by XiSZ
 // @namespace    http://tampermonkey.net/
-// @version      0.05
+// @version      0.06
 // @description  Scan URLs using urlscan.io API and display results with a GUI. Alt + right-click to open (on links to scan them directly). Alt+Shift+S also works.
 // @author       XiSZ
 // @icon         https://avatars.githubusercontent.com/u/40718990
@@ -35,7 +35,7 @@
       #urlscan-panel {
         display: none;
         position: fixed;
-        width: 420px;
+        width: 520px;
         max-height: 650px;
         background: white;
         border-radius: 8px;
@@ -104,6 +104,12 @@
         font-size: 14px;
         box-sizing: border-box;
         transition: border-color 0.3s;
+        color: #111827;
+        background: #fff;
+      }
+
+      .urlscan-input::placeholder {
+        color: #6b7280;
       }
 
       .urlscan-input:focus {

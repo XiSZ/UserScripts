@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         URLScan by XiSZ
 // @namespace    http://tampermonkey.net/
-// @version      0.07
+// @version      0.08
 // @description  Scan URLs using urlscan.io or VirusTotal API and display results with a GUI. Alt + right-click to open (on links to scan them directly). Alt+Shift+S also works.
 // @author       XiSZ
 // @icon         https://avatars.githubusercontent.com/u/40718990
@@ -108,8 +108,8 @@
         font-size: 14px;
         box-sizing: border-box;
         transition: border-color 0.3s;
-        color: #111827;
-        background: #fff;
+        color: #111827 !important;
+        background: #fff !important;
       }
 
       .urlscan-input::placeholder {
@@ -178,6 +178,7 @@
         border-radius: 6px;
         margin-bottom: 8px;
         font-size: 13px;
+        color: #1f2937;
       }
 
       .urlscan-result-item strong {
@@ -212,10 +213,15 @@
         display: flex;
         align-items: center;
         cursor: pointer;
+        color: #374151;
       }
 
       .urlscan-radio input {
         margin-right: 4px;
+      }
+
+      .urlscan-radio span {
+        color: #374151;
       }
 
       #urlscan-visibility-group {

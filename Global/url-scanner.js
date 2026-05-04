@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         URLScan by XiSZ
 // @namespace    http://tampermonkey.net/
-// @version      0.06
-// @description  Scan URLs using urlscan.io API and display results with a GUI. Alt + right-click to open (on links to scan them directly). Alt+Shift+S also works.
+// @version      0.07
+// @description  Scan URLs using urlscan.io or VirusTotal API and display results with a GUI. Alt + right-click to open (on links to scan them directly). Alt+Shift+S also works.
 // @author       XiSZ
 // @icon         https://avatars.githubusercontent.com/u/40718990
 // @homepage     https://github.com/XiSZ/UserScripts
@@ -13,14 +13,17 @@
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addStyle
 // @connect      urlscan.io
+// @connect      virustotal.com
 // ==/UserScript==
 
 (function () {
   "use strict";
 
   // Configuration
-  const API_KEY = "YOUR_API_KEY"; // Get your API key from https://urlscan.io/user/profile
-  const API_BASE = "https://urlscan.io/api/v1";
+  const URLSCAN_KEY = "YOUR_URLSCAN_API_KEY"; // https://urlscan.io/user/profile
+  const URLSCAN_BASE = "https://urlscan.io/api/v1";
+  const VT_KEY = "YOUR_VIRUSTOTAL_API_KEY"; // https://www.virustotal.com/gui/my-apikey
+  const VT_BASE = "https://www.virustotal.com/api/v3";
 
   // Add CSS styles
   GM_addStyle(`
@@ -38,6 +41,7 @@
         width: 520px;
         max-height: 650px;
         background: white;
+        color: #1f2937;
         border-radius: 8px;
         box-shadow: 0 8px 32px rgba(0,0,0,0.25);
         overflow: hidden;
@@ -214,6 +218,14 @@
         margin-right: 4px;
       }
 
+      #urlscan-visibility-group {
+        transition: opacity 0.2s;
+      }
+
+      #urlscan-visibility-group.hidden {
+        display: none;
+      }
+
       #urlscan-context-menu {
         position: fixed;
         display: none;
@@ -272,6 +284,19 @@
             <input type="text" id="urlscan-url" class="urlscan-input" placeholder="https://example.com">
           </div>
           <div class="urlscan-input-group">
+            <label>Scanner:</label>
+            <div class="urlscan-visibility">
+              <label class="urlscan-radio">
+                <input type="radio" name="scanner" value="urlscan" checked>
+                <span>urlscan.io</span>
+              </label>
+              <label class="urlscan-radio">
+                <input type="radio" name="scanner" value="virustotal">
+                <span>VirusTotal</span>
+              </label>
+            </div>
+          </div>
+          <div class="urlscan-input-group" id="urlscan-visibility-group">
             <label>Visibility:</label>
             <div class="urlscan-visibility">
               <label class="urlscan-radio">
@@ -313,8 +338,16 @@
   const headerDiv = document.querySelector(".urlscan-header");
   const contextMenu = document.getElementById("urlscan-context-menu");
   const linkMenuItem = contextMenu.querySelector(".urlscan-menu-link");
+  const visibilityGroup = document.getElementById("urlscan-visibility-group");
 
   let lastLinkHref = null;
+
+  // Show/hide visibility option based on selected scanner
+  panel.addEventListener("change", (e) => {
+    if (e.target.name === "scanner") {
+      visibilityGroup.classList.toggle("hidden", e.target.value === "virustotal");
+    }
+  });
 
   // Drag state object for panel
   const panelDrag = {
@@ -551,8 +584,19 @@
     currentBtn.disabled = !enabled;
   }
 
-  // Scan URL function
+  // Dispatch to the selected scanner
   function scanURL(url) {
+    const scanner = document.querySelector('input[name="scanner"]:checked').value;
+    if (scanner === "virustotal") {
+      scanURLWithVT(url);
+    } else {
+      scanURLWithURLScan(url);
+    }
+  }
+
+  // --- urlscan.io ---
+
+  function scanURLWithURLScan(url) {
     showStatus("⏳ Submitting scan request...", "loading");
     setButtonsEnabled(false);
 
@@ -560,13 +604,12 @@
       'input[name="visibility"]:checked'
     ).value;
 
-    // Submit scan
     GM_xmlhttpRequest({
       method: "POST",
-      url: `${API_BASE}/scan/`,
+      url: `${URLSCAN_BASE}/scan/`,
       headers: {
         "Content-Type": "application/json",
-        "API-Key": API_KEY,
+        "API-Key": URLSCAN_KEY,
       },
       data: JSON.stringify({ url, visibility }),
       onload: (response) => {
@@ -576,7 +619,7 @@
             "⏳ Scanning in progress... This may take 10-30 seconds.",
             "loading"
           );
-          setTimeout(() => getResults(data.uuid), 15000);
+          setTimeout(() => getURLScanResults(data.uuid), 15000);
         } else {
           showStatus(`❌ Error: ${response.statusText}`, "error");
           setButtonsEnabled(true);
@@ -589,22 +632,21 @@
     });
   }
 
-  // Get scan results
-  function getResults(uuid, attempts = 0) {
+  function getURLScanResults(uuid, attempts = 0) {
     GM_xmlhttpRequest({
       method: "GET",
-      url: `${API_BASE}/result/${uuid}/`,
+      url: `${URLSCAN_BASE}/result/${uuid}/`,
       onload: (response) => {
         if (response.status === 200) {
           const data = JSON.parse(response.responseText);
-          displayResults(data);
+          displayURLScanResults(data);
           setButtonsEnabled(true);
         } else if (response.status === 404 && attempts < 5) {
           showStatus(
             `⏳ Still scanning... (attempt ${attempts + 1}/5)`,
             "loading"
           );
-          setTimeout(() => getResults(uuid, attempts + 1), 5000);
+          setTimeout(() => getURLScanResults(uuid, attempts + 1), 5000);
         } else {
           showStatus(
             "❌ Failed to retrieve results. The scan may still be processing. Check urlscan.io directly.",
@@ -620,17 +662,7 @@
     });
   }
 
-  // Helper to create result items
-  function createResultItem(label, value, isLink = false) {
-    if (!value) return "";
-    const content = isLink
-      ? `<a href="${value}" target="_blank">${value}</a>`
-      : value;
-    return `<div class="urlscan-result-item"><strong>${label}:</strong> ${content}</div>`;
-  }
-
-  // Display results
-  function displayResults(data) {
+  function displayURLScanResults(data) {
     const { page = {}, stats = {}, verdicts = {}, task } = data;
 
     const items = [
@@ -644,7 +676,6 @@
       createResultItem("Server", page.server),
     ];
 
-    // Verdicts
     if (verdicts.overall) {
       const maliciousClass = verdicts.overall.malicious ? "error" : "success";
       const verdict = verdicts.overall.malicious ? "⚠️ MALICIOUS" : "✅ Clean";
@@ -653,14 +684,12 @@
       </div>`);
     }
 
-    // Stats
     items.push(
       createResultItem("Unique IPs", stats.uniqIPs),
       createResultItem("Total Links", stats.totalLinks),
       createResultItem("Malicious Items", stats.malicious)
     );
 
-    // Screenshot
     if (task.screenshotURL) {
       items.push(`<div class="urlscan-result-item">
         <strong>Screenshot:</strong><br>
@@ -670,6 +699,141 @@
 
     items.push("</div>");
     resultsDiv.innerHTML = items.filter(Boolean).join("");
+  }
+
+  // --- VirusTotal ---
+
+  function scanURLWithVT(url) {
+    showStatus("⏳ Submitting to VirusTotal...", "loading");
+    setButtonsEnabled(false);
+
+    GM_xmlhttpRequest({
+      method: "POST",
+      url: `${VT_BASE}/urls`,
+      headers: {
+        "x-apikey": VT_KEY,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      data: `url=${encodeURIComponent(url)}`,
+      onload: (response) => {
+        if (response.status === 200) {
+          const data = JSON.parse(response.responseText);
+          showStatus(
+            "⏳ Analysis queued, waiting for results...",
+            "loading"
+          );
+          setTimeout(() => getVTResults(data.data.id), 8000);
+        } else {
+          const msg = tryParseVTError(response.responseText) || response.statusText;
+          showStatus(`❌ Error: ${msg}`, "error");
+          setButtonsEnabled(true);
+        }
+      },
+      onerror: () => {
+        showStatus("❌ Network error. Please check your connection.", "error");
+        setButtonsEnabled(true);
+      },
+    });
+  }
+
+  function getVTResults(analysisId, attempts = 0) {
+    GM_xmlhttpRequest({
+      method: "GET",
+      url: `${VT_BASE}/analyses/${analysisId}`,
+      headers: { "x-apikey": VT_KEY },
+      onload: (response) => {
+        if (response.status === 200) {
+          const data = JSON.parse(response.responseText);
+          const status = data.data.attributes.status;
+
+          if (status === "completed") {
+            displayVTResults(data.data.attributes, analysisId);
+            setButtonsEnabled(true);
+          } else if (attempts < 8) {
+            showStatus(
+              `⏳ Analysis in progress... (attempt ${attempts + 1}/8)`,
+              "loading"
+            );
+            setTimeout(() => getVTResults(analysisId, attempts + 1), 5000);
+          } else {
+            showStatus(
+              "❌ Analysis timed out. Check VirusTotal directly.",
+              "error"
+            );
+            setButtonsEnabled(true);
+          }
+        } else {
+          showStatus(
+            `❌ Error fetching results (${response.status}).`,
+            "error"
+          );
+          setButtonsEnabled(true);
+        }
+      },
+      onerror: () => {
+        showStatus("❌ Network error while fetching results.", "error");
+        setButtonsEnabled(true);
+      },
+    });
+  }
+
+  function displayVTResults(attrs, analysisId) {
+    const stats = attrs.stats || {};
+    const malicious = stats.malicious || 0;
+    const suspicious = stats.suspicious || 0;
+    const total =
+      malicious +
+      suspicious +
+      (stats.harmless || 0) +
+      (stats.undetected || 0) +
+      (stats.timeout || 0);
+
+    const isMalicious = malicious > 0 || suspicious > 0;
+    const verdictClass = isMalicious ? "error" : "success";
+    const verdictLabel = malicious > 0
+      ? `⚠️ MALICIOUS (${malicious} engine${malicious !== 1 ? "s" : ""})`
+      : suspicious > 0
+      ? `⚠️ Suspicious (${suspicious} engine${suspicious !== 1 ? "s" : ""})`
+      : "✅ Clean";
+
+    // Extract URL hash from analysis ID: "u-<hash>-<timestamp>"
+    const urlHash = analysisId.split("-")[1] || "";
+    const reportURL = urlHash
+      ? `https://www.virustotal.com/gui/url/${urlHash}/detection`
+      : "https://www.virustotal.com/";
+
+    const items = [
+      '<div class="urlscan-status success">✅ Analysis complete!</div>',
+      '<div class="urlscan-results">',
+      `<div class="urlscan-result-item"><strong>Report:</strong> <a href="${reportURL}" target="_blank">View Full Report</a></div>`,
+      `<div class="urlscan-status ${verdictClass}"><strong>Verdict:</strong> ${verdictLabel}</div>`,
+      createResultItem("Engines checked", total),
+      createResultItem("Malicious", malicious),
+      createResultItem("Suspicious", suspicious),
+      createResultItem("Harmless", stats.harmless),
+      createResultItem("Undetected", stats.undetected),
+    ];
+
+    items.push("</div>");
+    resultsDiv.innerHTML = items.filter(Boolean).join("");
+  }
+
+  function tryParseVTError(responseText) {
+    try {
+      return JSON.parse(responseText)?.error?.message || null;
+    } catch {
+      return null;
+    }
+  }
+
+  // --- Shared helpers ---
+
+  function createResultItem(label, value, isLink = false) {
+    if (value === undefined || value === null || value === "") return "";
+    const content = isLink
+      ? `<a href="${value}" target="_blank">${value}</a>`
+      : value;
+    return `<div class="urlscan-result-item"><strong>${label}:</strong> ${content}</div>`;
   }
 
   console.log(
